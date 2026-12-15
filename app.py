@@ -1,41 +1,56 @@
-import streamlit as st
-import speedtest
-import psutil
-import time
-import pandas as pd
 import ipaddress
 import socket
+import time
+import pandas as pd
+import psutil
+import speedtest
+import streamlit as st
 
+# Konfigurasi halaman Streamlit
 st.set_page_config(
     page_title="WiFi Speed & Usage Monitor",
     page_icon="📶",
-    layout="wide"
+    layout="wide",
 )
 
 st.title("📶 Monitor Kecepatan & Penggunaan Jaringan WiFi")
-st.markdown("Aplikasi untuk menguji kecepatan internet (Speedtest), mengecek IP Address target, dan memantau trafik penggunaan WiFi secara real-time.")
+st.markdown(
+    "Aplikasi untuk menguji kecepatan internet (Speedtest), mengecek latensi ke IP Address target, "
+    "dan memantau trafik penggunaan WiFi secara real-time."
+)
 
-tab1, tab2 = st.tabs(["🚀 Tes Kecepatan & IP Target", "📊 Penggunaan Data WiFi (Real-time)"])
+# Membuat 2 Tab utama
+tab1, tab2 = st.tabs([
+    "🚀 Tes Kecepatan & IP Target",
+    "📊 Penggunaan Data WiFi (Real-time)",
+])
 
 # ==========================================
 # TAB 1: SPEEDTEST & CEK IP ADDRESS TARGET
 # ==========================================
 with tab1:
     st.subheader("Uji Kecepatan Koneksi Internet")
-    st.write("Klik tombol di bawah untuk mengukur kecepatan Download, Upload, dan Ping jaringan Anda.")
+    st.write(
+        "Klik tombol di bawah untuk mengukur kecepatan Download, Upload, dan Ping jaringan Anda."
+    )
 
     if st.button("Mulai Tes Kecepatan", type="primary"):
-        with st.spinner("Mencari server terbaik dan menguji jaringan... (membutuhkan waktu ~15-30 detik)"):
+        with st.spinner(
+            "Mencari server terbaik dan menguji jaringan... (membutuhkan waktu ~15-30 detik)"
+        ):
             try:
                 stt = speedtest.Speedtest()
                 stt.get_best_server()
 
-                download_speed = stt.download() / 1_000_000
-                upload_speed = stt.upload() / 1_000_000
+                download_speed = stt.download() / 1_000_000  # Konversi bps ke Mbps
+                upload_speed = stt.upload() / 1_000_000      # Konversi bps ke Mbps
                 ping_result = stt.results.ping
                 server_info = stt.results.server
 
-                st.success(f"Tes selesai! Terhubung ke server: **{server_info['sponsor']}** ({server_info['name']}, {server_info['country']})")
+                st.success(
+                    f"Tes selesai! Terhubung ke server: **{server_info['sponsor']}** "
+                    f"({server_info['name']}, {server_info['country']})"
+                )
 
                 col1, col2, col3 = st.columns(3)
                 col1.metric("⬇️ Download", f"{download_speed:.2f} Mbps")
@@ -43,19 +58,28 @@ with tab1:
                 col3.metric("⏱️ Ping", f"{ping_result:.1f} ms")
 
             except Exception as e:
-                st.error(f"Gagal melakukan tes kecepatan. Pastikan internet terhubung. Detail error: {e}")
+                st.error(
+                    f"Gagal melakukan tes kecepatan. Pastikan internet terhubung. Detail error: {e}"
+                )
 
     st.divider()
     st.subheader("🎯 Cek Latensi ke IP Address Tertentu")
-    st.write("Masukkan IP Address (IPv4 atau IPv6) serta port untuk mengukur waktu respons koneksi (RTT).")
+    st.write(
+        "Masukkan IP Address (IPv4 atau IPv6) serta port untuk mengukur waktu respons koneksi (RTT)."
+    )
 
     c_ip, c_port = st.columns([3, 1])
     target_ip = c_ip.text_input(
         "Masukkan IP Address Target",
         placeholder="Contoh: 8.8.8.8 atau 192.168.1.1",
-        value="8.8.8.8"
+        value="8.8.8.8",
     )
-    target_port = c_port.number_input("Port", min_value=1, max_value=65535, value=53)
+    target_port = c_port.number_input(
+        "Port",
+        min_value=1,
+        max_value=65535,
+        value=53,
+    )
 
     if st.button("Cek Koneksi IP"):
         ip_clean = target_ip.strip()
@@ -81,17 +105,24 @@ with tab1:
             valid_rtts = [r for r in rtts if r is not None]
             if valid_rtts:
                 avg_rtt = sum(valid_rtts) / len(valid_rtts)
-                st.success(f"Terhubung ke **{ip_obj}** (IPv{ip_obj.version}) pada port **{int(target_port)}**")
+                st.success(
+                    f"Terhubung ke **{ip_obj}** (IPv{ip_obj.version}) pada port **{int(target_port)}**"
+                )
                 m1, m2, m3 = st.columns(3)
                 m1.metric("Rata-rata Latensi", f"{avg_rtt:.2f} ms")
                 m2.metric("Latensi Terendah", f"{min(valid_rtts):.2f} ms")
                 m3.metric("Percobaan Berhasil", f"{len(valid_rtts)} / 4")
                 st.caption(f"Detail percobaan (ms): {rtts}")
             else:
-                st.warning(f"Tidak ada respons TCP dari **{ip_obj}** pada port **{int(target_port)}** (host mati, IP tidak terjangkau, atau port tertutup/terblokir firewall).")
+                st.warning(
+                    f"Tidak ada respons TCP dari **{ip_obj}** pada port **{int(target_port)}** "
+                    "(host mati, IP tidak terjangkau, atau port tertutup/terblokir firewall)."
+                )
 
         except ValueError:
-            st.error("Format IP Address tidak valid. Masukkan IPv4 (contoh: `192.168.1.1`) atau IPv6 yang benar.")
+            st.error(
+                "Format IP Address tidak valid. Masukkan IPv4 (contoh: `192.168.1.1`) atau IPv6 yang benar."
+            )
 
 # ==========================================
 # TAB 2: PEMANTAUAN PENGGUNAAN WIFI
@@ -107,7 +138,11 @@ with tab2:
             default_idx = i
             break
 
-    selected_iface = st.selectbox("Pilih Antarmuka Jaringan (Interface):", interfaces, index=default_idx)
+    selected_iface = st.selectbox(
+        "Pilih Antarmuka Jaringan (Interface):",
+        interfaces,
+        index=default_idx,
+    )
 
     # Menampilkan IP Address lokal dari interface terpilih jika tersedia
     addrs = psutil.net_if_addrs().get(selected_iface, [])
@@ -121,7 +156,7 @@ with tab2:
     def format_bytes(size):
         power = 2**10
         n = 0
-        power_labels = {0: 'B', 1: 'KB', 2: 'MB', 3: 'GB', 4: 'TB'}
+        power_labels = {0: "B", 1: "KB", 2: "MB", 3: "GB", 4: "TB"}
         while size > power:
             size /= power
             n += 1
@@ -129,7 +164,12 @@ with tab2:
 
     col_btn1, col_btn2 = st.columns([1, 4])
     start_monitor = col_btn1.checkbox("Mulai Live Monitor", value=False)
-    duration = col_btn2.slider("Durasi pantauan otomatis (detik)", min_value=10, max_value=300, value=30)
+    duration = col_btn2.slider(
+        "Durasi pantauan otomatis (detik)",
+        min_value=10,
+        max_value=300,
+        value=30,
+    )
 
     metrics_placeholder = st.empty()
     chart_placeholder = st.empty()
@@ -137,7 +177,9 @@ with tab2:
     net_io = psutil.net_io_counters(pernic=True).get(selected_iface)
     if net_io and not start_monitor:
         with metrics_placeholder.container():
-            st.info(f"Total penggunaan data pada **{selected_iface}** sejak perangkat dinyalakan:")
+            st.info(
+                f"Total penggunaan data pada **{selected_iface}** sejak perangkat dinyalakan:"
+            )
             c1, c2 = st.columns(2)
             c1.metric("Total Data Diterima (Download)", format_bytes(net_io.bytes_recv))
             c2.metric("Total Data Dikirim (Upload)", format_bytes(net_io.bytes_sent))
@@ -158,7 +200,7 @@ with tab2:
             history_data.append({
                 "Waktu": timestamp,
                 "Download (KB/s)": round(dl_speed_kb, 2),
-                "Upload (KB/s)": round(ul_speed_kb, 2)
+                "Upload (KB/s)": round(ul_speed_kb, 2),
             })
 
             with metrics_placeholder.container():
