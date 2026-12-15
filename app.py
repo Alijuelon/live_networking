@@ -16,13 +16,13 @@ st.set_page_config(
 st.title("📶 Monitor Kecepatan & Penggunaan Jaringan WiFi")
 st.markdown(
     "Aplikasi untuk menguji kecepatan internet (Speedtest), mengecek latensi ke IP Address target, "
-    "dan memantau trafik penggunaan WiFi secara real-time."
+    "dan memantau trafik penggunaan jaringan secara real-time."
 )
 
 # Membuat 2 Tab utama
 tab1, tab2 = st.tabs([
     "🚀 Tes Kecepatan & IP Target",
-    "📊 Penggunaan Data WiFi (Real-time)",
+    "📊 Penggunaan Data Jaringan (Real-time)",
 ])
 
 # ==========================================
@@ -42,8 +42,8 @@ with tab1:
                 stt = speedtest.Speedtest()
                 stt.get_best_server()
 
-                download_speed = stt.download() / 1_000_000  # Konversi bps ke Mbps
-                upload_speed = stt.upload() / 1_000_000      # Konversi bps ke Mbps
+                download_speed = stt.download() / 1_000_000
+                upload_speed = stt.upload() / 1_000_000
                 ping_result = stt.results.ping
                 server_info = stt.results.server
 
@@ -125,33 +125,13 @@ with tab1:
             )
 
 # ==========================================
-# TAB 2: PEMANTAUAN PENGGUNAAN WIFI
+# TAB 2: PEMANTAUAN PENGGUNAAN JARINGAN
 # ==========================================
 with tab2:
-    st.subheader("Pemantauan Trafik & Kuota WiFi")
+    st.subheader("Pemantauan Trafik & Kuota Jaringan")
 
-    interfaces = list(psutil.net_if_counters().keys())
-
-    default_idx = 0
-    for i, iface in enumerate(interfaces):
-        if "wi-fi" in iface.lower() or "wlan" in iface.lower():
-            default_idx = i
-            break
-
-    selected_iface = st.selectbox(
-        "Pilih Antarmuka Jaringan (Interface):",
-        interfaces,
-        index=default_idx,
-    )
-
-    # Menampilkan IP Address lokal dari interface terpilih jika tersedia
-    addrs = psutil.net_if_addrs().get(selected_iface, [])
-    ip_list = [
-        a.address for a in addrs
-        if a.family in (socket.AF_INET, socket.AF_INET6)
-    ]
-    if ip_list:
-        st.caption(f"IP Address aktif pada **{selected_iface}**: `{', '.join(ip_list)}`")
+    pernic_counters = psutil.net_io_counters(pernic=True) or {}
+    interfaces = list(pernic_counters.keys())
 
     def format_bytes(size):
         power = 2**10
@@ -162,55 +142,90 @@ with tab2:
             n += 1
         return f"{size:.2f} {power_labels[n]}"
 
-    col_btn1, col_btn2 = st.columns([1, 4])
-    start_monitor = col_btn1.checkbox("Mulai Live Monitor", value=False)
-    duration = col_btn2.slider(
-        "Durasi pantauan otomatis (detik)",
-        min_value=10,
-        max_value=300,
-        value=30,
-    )
-
-    metrics_placeholder = st.empty()
-    chart_placeholder = st.empty()
-
-    net_io = psutil.net_io_counters(pernic=True).get(selected_iface)
-    if net_io and not start_monitor:
-        with metrics_placeholder.container():
-            st.info(
-                f"Total penggunaan data pada **{selected_iface}** sejak perangkat dinyalakan:"
-            )
+    if not interfaces:
+        st.warning(
+            "Tidak ada antarmuka jaringan per-NIC yang terdeteksi di lingkungan ini. "
+            "Menampilkan statistik total sistem."
+        )
+        total_io = psutil.net_io_counters()
+        if total_io:
             c1, c2 = st.columns(2)
-            c1.metric("Total Data Diterima (Download)", format_bytes(net_io.bytes_recv))
-            c2.metric("Total Data Dikirim (Upload)", format_bytes(net_io.bytes_sent))
+            c1.metric("Total Data Diterima (Download)", format_bytes(total_io.bytes_recv))
+            c2.metric("Total Data Dikirim (Upload)", format_bytes(total_io.bytes_sent))
+    else:
+        default_idx = 0
+        for i, iface in enumerate(interfaces):
+            if "wi-fi" in iface.lower() or "wlan" in iface.lower() or "eth" in iface.lower():
+                default_idx = i
+                break
 
-    if start_monitor:
-        history_data = []
-        prev_io = psutil.net_io_counters(pernic=True).get(selected_iface)
+        selected_iface = st.selectbox(
+            "Pilih Antarmuka Jaringan (Interface):",
+            interfaces,
+            index=default_idx,
+        )
 
-        for _ in range(duration):
-            time.sleep(1)
-            curr_io = psutil.net_io_counters(pernic=True).get(selected_iface)
+        addrs = psutil.net_if_addrs().get(selected_iface, [])
+        ip_list = [
+            a.address for a in addrs
+            if a.family in (socket.AF_INET, socket.AF_INET6)
+        ]
+        if ip_list:
+            st.caption(f"IP Address aktif pada **{selected_iface}**: `{', '.join(ip_list)}`")
 
-            dl_speed_kb = (curr_io.bytes_recv - prev_io.bytes_recv) / 1024
-            ul_speed_kb = (curr_io.bytes_sent - prev_io.bytes_sent) / 1024
-            prev_io = curr_io
+        col_btn1, col_btn2 = st.columns([1, 4])
+        start_monitor = col_btn1.checkbox("Mulai Live Monitor", value=False)
+        duration = col_btn2.slider(
+            "Durasi pantauan otomatis (detik)",
+            min_value=10,
+            max_value=300,
+            value=30,
+        )
 
-            timestamp = time.strftime("%H:%M:%S")
-            history_data.append({
-                "Waktu": timestamp,
-                "Download (KB/s)": round(dl_speed_kb, 2),
-                "Upload (KB/s)": round(ul_speed_kb, 2),
-            })
+        metrics_placeholder = st.empty()
+        chart_placeholder = st.empty()
 
+        net_io = pernic_counters.get(selected_iface)
+        if net_io and not start_monitor:
             with metrics_placeholder.container():
-                m1, m2, m3, m4 = st.columns(4)
-                m1.metric("Kecepatan Unduh Saat Ini", f"{dl_speed_kb:.1f} KB/s")
-                m2.metric("Kecepatan Unggah Saat Ini", f"{ul_speed_kb:.1f} KB/s")
-                m3.metric("Total Unduh (Sesi Sistem)", format_bytes(curr_io.bytes_recv))
-                m4.metric("Total Unggah (Sesi Sistem)", format_bytes(curr_io.bytes_sent))
+                st.info(
+                    f"Total penggunaan data pada **{selected_iface}** sejak host/container dinyalakan:"
+                )
+                c1, c2 = st.columns(2)
+                c1.metric("Total Data Diterima (Download)", format_bytes(net_io.bytes_recv))
+                c2.metric("Total Data Dikirim (Upload)", format_bytes(net_io.bytes_sent))
 
-            df = pd.DataFrame(history_data).set_index("Waktu")
-            chart_placeholder.line_chart(df)
+        if start_monitor and net_io:
+            history_data = []
+            prev_io = net_io
 
-        st.success("Sesi pemantauan selesai. Centang ulang kotak untuk memantau kembali.")
+            for _ in range(duration):
+                time.sleep(1)
+                curr_all = psutil.net_io_counters(pernic=True) or {}
+                curr_io = curr_all.get(selected_iface)
+                if not curr_io:
+                    st.warning(f"Antarmuka **{selected_iface}** tidak lagi tersedia.")
+                    break
+
+                dl_speed_kb = (curr_io.bytes_recv - prev_io.bytes_recv) / 1024
+                ul_speed_kb = (curr_io.bytes_sent - prev_io.bytes_sent) / 1024
+                prev_io = curr_io
+
+                timestamp = time.strftime("%H:%M:%S")
+                history_data.append({
+                    "Waktu": timestamp,
+                    "Download (KB/s)": round(dl_speed_kb, 2),
+                    "Upload (KB/s)": round(ul_speed_kb, 2),
+                })
+
+                with metrics_placeholder.container():
+                    m1, m2, m3, m4 = st.columns(4)
+                    m1.metric("Kecepatan Unduh Saat Ini", f"{dl_speed_kb:.1f} KB/s")
+                    m2.metric("Kecepatan Unggah Saat Ini", f"{ul_speed_kb:.1f} KB/s")
+                    m3.metric("Total Unduh (Sesi Host)", format_bytes(curr_io.bytes_recv))
+                    m4.metric("Total Unggah (Sesi Host)", format_bytes(curr_io.bytes_sent))
+
+                df = pd.DataFrame(history_data).set_index("Waktu")
+                chart_placeholder.line_chart(df)
+
+            st.success("Sesi pemantauan selesai. Centang ulang kotak untuk memantau kembali.")
