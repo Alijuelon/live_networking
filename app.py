@@ -3,6 +3,8 @@ import speedtest
 import psutil
 import time
 import pandas as pd
+import ipaddress
+import socket
 
 st.set_page_config(
     page_title="WiFi Speed & Usage Monitor",
@@ -11,10 +13,13 @@ st.set_page_config(
 )
 
 st.title("📶 Monitor Kecepatan & Penggunaan Jaringan WiFi")
-st.markdown("Aplikasi untuk menguji kecepatan internet (Speedtest) dan memantau trafik penggunaan WiFi secara real-time.")
+st.markdown("Aplikasi untuk menguji kecepatan internet (Speedtest), mengecek IP Address target, dan memantau trafik penggunaan WiFi secara real-time.")
 
-tab1, tab2 = st.tabs(["🚀 Tes Kecepatan (Speedtest)", "📊 Penggunaan Data WiFi (Real-time)"])
+tab1, tab2 = st.tabs(["🚀 Tes Kecepatan & IP Target", "📊 Penggunaan Data WiFi (Real-time)"])
 
+# ==========================================
+# TAB 1: SPEEDTEST & CEK IP ADDRESS TARGET
+# ==========================================
 with tab1:
     st.subheader("Uji Kecepatan Koneksi Internet")
     st.write("Klik tombol di bawah untuk mengukur kecepatan Download, Upload, dan Ping jaringan Anda.")
@@ -40,6 +45,57 @@ with tab1:
             except Exception as e:
                 st.error(f"Gagal melakukan tes kecepatan. Pastikan internet terhubung. Detail error: {e}")
 
+    st.divider()
+    st.subheader("🎯 Cek Latensi ke IP Address Tertentu")
+    st.write("Masukkan IP Address (IPv4 atau IPv6) serta port untuk mengukur waktu respons koneksi (RTT).")
+
+    c_ip, c_port = st.columns([3, 1])
+    target_ip = c_ip.text_input(
+        "Masukkan IP Address Target",
+        placeholder="Contoh: 8.8.8.8 atau 192.168.1.1",
+        value="8.8.8.8"
+    )
+    target_port = c_port.number_input("Port", min_value=1, max_value=65535, value=53)
+
+    if st.button("Cek Koneksi IP"):
+        ip_clean = target_ip.strip()
+        try:
+            ip_obj = ipaddress.ip_address(ip_clean)
+            family = socket.AF_INET6 if ip_obj.version == 6 else socket.AF_INET
+
+            rtts = []
+            for _ in range(4):
+                start_t = time.perf_counter()
+                sock = socket.socket(family, socket.SOCK_STREAM)
+                sock.settimeout(2.0)
+                try:
+                    sock.connect((str(ip_obj), int(target_port)))
+                    elapsed_ms = (time.perf_counter() - start_t) * 1000
+                    rtts.append(round(elapsed_ms, 2))
+                except Exception:
+                    rtts.append(None)
+                finally:
+                    sock.close()
+                time.sleep(0.2)
+
+            valid_rtts = [r for r in rtts if r is not None]
+            if valid_rtts:
+                avg_rtt = sum(valid_rtts) / len(valid_rtts)
+                st.success(f"Terhubung ke **{ip_obj}** (IPv{ip_obj.version}) pada port **{int(target_port)}**")
+                m1, m2, m3 = st.columns(3)
+                m1.metric("Rata-rata Latensi", f"{avg_rtt:.2f} ms")
+                m2.metric("Latensi Terendah", f"{min(valid_rtts):.2f} ms")
+                m3.metric("Percobaan Berhasil", f"{len(valid_rtts)} / 4")
+                st.caption(f"Detail percobaan (ms): {rtts}")
+            else:
+                st.warning(f"Tidak ada respons TCP dari **{ip_obj}** pada port **{int(target_port)}** (host mati, IP tidak terjangkau, atau port tertutup/terblokir firewall).")
+
+        except ValueError:
+            st.error("Format IP Address tidak valid. Masukkan IPv4 (contoh: `192.168.1.1`) atau IPv6 yang benar.")
+
+# ==========================================
+# TAB 2: PEMANTAUAN PENGGUNAAN WIFI
+# ==========================================
 with tab2:
     st.subheader("Pemantauan Trafik & Kuota WiFi")
 
@@ -52,6 +108,15 @@ with tab2:
             break
 
     selected_iface = st.selectbox("Pilih Antarmuka Jaringan (Interface):", interfaces, index=default_idx)
+
+    # Menampilkan IP Address lokal dari interface terpilih jika tersedia
+    addrs = psutil.net_if_addrs().get(selected_iface, [])
+    ip_list = [
+        a.address for a in addrs
+        if a.family in (socket.AF_INET, socket.AF_INET6)
+    ]
+    if ip_list:
+        st.caption(f"IP Address aktif pada **{selected_iface}**: `{', '.join(ip_list)}`")
 
     def format_bytes(size):
         power = 2**10
