@@ -1,8 +1,10 @@
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import ipaddress
 import socket
 import time
 import pandas as pd
 import psutil
+import requests
 import speedtest
 import streamlit as st
 
@@ -16,13 +18,12 @@ st.set_page_config(
 st.title("📶 Monitor Kecepatan & Penggunaan Jaringan WiFi")
 st.markdown(
     "Aplikasi untuk menguji kecepatan internet (Speedtest), mengecek latensi ke IP Address target, "
-    "dan memantau trafik penggunaan jaringan secara real-time."
+    "menghasilkan trafik uji coba terukur, dan memantau penggunaan data secara real-time."
 )
 
-# Membuat 2 Tab utama
 tab1, tab2 = st.tabs([
     "🚀 Tes Kecepatan & IP Target",
-    "📊 Penggunaan Data Jaringan (Real-time)",
+    "📊 Penggunaan Data & Uji Trafik Besar",
 ])
 
 # ==========================================
@@ -125,7 +126,7 @@ with tab1:
             )
 
 # ==========================================
-# TAB 2: PEMANTAUAN PENGGUNAAN JARINGAN
+# TAB 2: PEMANTAUAN PENGGUNAAN & UJI TRAFIK BESAR
 # ==========================================
 with tab2:
     st.subheader("Pemantauan Trafik & Kuota Jaringan")
@@ -172,6 +173,78 @@ with tab2:
         ]
         if ip_list:
             st.caption(f"IP Address aktif pada **{selected_iface}**: `{', '.join(ip_list)}`")
+
+        st.divider()
+        st.markdown("### ⚡ Uji Transfer Data Besar (Paralel)")
+        st.write(
+            "Pilih target total data uji coba dan jumlah koneksi paralel untuk memicu trafik unduh besar "
+            "dan melihat lonjakan pada metrik serta grafik di bawah."
+        )
+
+        g_col1, g_col2, g_col3 = st.columns([2, 2, 2])
+        target_mb = g_col1.selectbox(
+            "Target Volume Data Uji (MB)",
+            options=[100, 250, 500, 1024],
+            index=1,
+        )
+        workers = g_col2.slider(
+            "Koneksi Paralel (Workers)",
+            min_value=1,
+            max_value=8,
+            value=4,
+        )
+        run_burst = g_col3.button("Mulai Uji Trafik Besar", type="secondary")
+
+        def download_chunk_stream(num_bytes, timeout_sec=60):
+            url = f"https://speed.cloudflare.com/__down?bytes={int(num_bytes)}"
+            downloaded = 0
+            with requests.get(url, stream=True, timeout=timeout_sec) as resp:
+                resp.raise_for_status()
+                for chunk in resp.iter_content(chunk_size=1024 * 512):  # 512 KB per chunk
+                    if chunk:
+                        downloaded += len(chunk)
+            return downloaded
+
+        if run_burst:
+            total_target_bytes = int(target_mb) * 1024 * 1024
+            per_worker_bytes = total_target_bytes // int(workers)
+            remainder_bytes = total_target_bytes % int(workers)
+
+            start_burst = time.perf_counter()
+            completed_bytes = 0
+            progress_bar = st.progress(0)
+            status_text = st.empty()
+
+            try:
+                with ThreadPoolExecutor(max_workers=int(workers)) as executor:
+                    futures = []
+                    for idx in range(int(workers)):
+                        alloc = per_worker_bytes + (remainder_bytes if idx == 0 else 0)
+                        futures.append(executor.submit(download_chunk_stream, alloc))
+
+                    for fut in as_completed(futures):
+                        completed_bytes += fut.result()
+                        pct = min(1.0, completed_bytes / total_target_bytes)
+                        progress_bar.progress(pct)
+                        elapsed = max(0.01, time.perf_counter() - start_burst)
+                        throughput_mbps = (completed_bytes * 8) / (elapsed * 1_000_000)
+                        status_text.info(
+                            f"Tertransfer: **{format_bytes(completed_bytes)}** / "
+                            f"**{format_bytes(total_target_bytes)}** | "
+                            f"Rata-rata throughput: **{throughput_mbps:.2f} Mbps**"
+                        )
+
+                total_elapsed = max(0.01, time.perf_counter() - start_burst)
+                final_mbps = (completed_bytes * 8) / (total_elapsed * 1_000_000)
+                st.success(
+                    f"Selesai mengunduh **{format_bytes(completed_bytes)}** dalam "
+                    f"**{total_elapsed:.2f} detik** (**{final_mbps:.2f} Mbps**)."
+                )
+            except Exception as exc:
+                st.error(f"Uji transfer data terhenti atau gagal: {exc}")
+
+        st.divider()
+        st.markdown("### 📈 Live Monitor Antarmuka")
 
         col_btn1, col_btn2 = st.columns([1, 4])
         start_monitor = col_btn1.checkbox("Mulai Live Monitor", value=False)
